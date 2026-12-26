@@ -901,6 +901,9 @@ fn to_timestamp_impl<T: ArrowTimestampType + ScalarType<i64>>(
     name: &str,
     timezone: Option<&Arc<str>>,
 ) -> Result<ColumnarValue> {
+    // Nanoseconds per `T::UNIT`. The parsed nanoseconds are converted with
+    // `div_euclid` so that digits finer than the unit are dropped (floored)
+    // for timestamps before the epoch too, rather than rounded toward it.
     let factor = match T::UNIT {
         Second => 1_000_000_000,
         Millisecond => 1_000_000,
@@ -918,7 +921,7 @@ fn to_timestamp_impl<T: ArrowTimestampType + ScalarType<i64>>(
             args,
             move |s| {
                 string_to_timestamp_nanos_with_timezone(tz.as_ref(), s)
-                    .map(|n| n / factor)
+                    .map(|n| n.div_euclid(factor))
             },
             name,
             &Timestamp(T::UNIT, timezone.cloned()),
@@ -928,7 +931,7 @@ fn to_timestamp_impl<T: ArrowTimestampType + ScalarType<i64>>(
             move |s, format| {
                 string_to_timestamp_nanos_formatted_with_timezone(tz.as_ref(), s, format)
             },
-            |n| n / factor,
+            |n| n.div_euclid(factor),
             name,
             &Timestamp(T::UNIT, timezone.cloned()),
         ),
