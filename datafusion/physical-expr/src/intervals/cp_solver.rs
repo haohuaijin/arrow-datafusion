@@ -761,7 +761,8 @@ fn duration_for_timestamp(
     let DataType::Duration(original_unit) = duration.data_type() else {
         return None;
     };
-    // Aligned endpoints can still contain finer offsets between them.
+    // Arrow orders TimeUnit from seconds to nanoseconds. When converting to a
+    // coarser unit, even aligned endpoints can have finer offsets between them.
     if unit < original_unit && duration.lower() != duration.upper() {
         return None;
     }
