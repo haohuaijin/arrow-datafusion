@@ -7132,6 +7132,51 @@ DROP TABLE shj_precision_lhs;
 statement ok
 DROP TABLE shj_precision_rhs;
 
+# A mismatch between timestamp and duration units can prevent early pruning (#28641).
+statement ok
+SET datafusion.execution.time_zone = 'UTC';
+
+statement ok
+CREATE UNBOUNDED EXTERNAL TABLE shj_seconds (k INT, ts TIMESTAMP(0) WITH TIME ZONE)
+STORED AS CSV
+WITH ORDER (ts DESC)
+LOCATION 'test_files/scratch/joins/shj_precision_lhs.csv'
+OPTIONS ('format.has_header' 'true');
+
+query PP
+SELECT l.ts, r.ts
+FROM shj_seconds l
+JOIN shj_seconds r
+  ON l.k = r.k
+ AND l.ts + INTERVAL '1 second' <= r.ts;
+----
+2023-01-02T00:00:05Z 2023-01-02T00:00:10Z
+
+# The first left row needs a match at or after 00:00:11, but the right stream
+# descends from 00:00:10. The anti join can emit it before the second left batch.
+statement ok
+SET datafusion.execution.target_partitions = 1;
+
+query TT
+EXPLAIN ANALYZE
+SELECT l.k
+FROM shj_seconds l
+LEFT ANTI JOIN shj_seconds r
+  ON l.k = r.k
+ AND l.ts + INTERVAL '1 second' <= r.ts
+LIMIT 1;
+----
+<slt:ignore>SymmetricHashJoinExec<slt:ignore>left_input_batches=1,<slt:ignore>
+
+statement ok
+SET datafusion.execution.target_partitions = 4;
+
+statement ok
+DROP TABLE shj_seconds;
+
+statement ok
+RESET datafusion.execution.time_zone;
+
 statement ok
 RESET datafusion.execution.batch_size;
 
